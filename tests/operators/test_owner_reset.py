@@ -13,7 +13,6 @@ from alembic import command as alembic_command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
-from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -62,11 +61,7 @@ def app_client(reset_db, monkeypatch):
     import cmh.app
 
     token = secrets.token_urlsafe(48)
-    runtime_base = os.environ.get("CMH_DATABASE_URL", reset_db["url"])
-    runtime_url = make_url(normalize_database_url(runtime_base)).set(
-        database=make_url(normalize_database_url(reset_db["url"])).database,
-    )
-    monkeypatch.setenv("CMH_DATABASE_URL", runtime_url.render_as_string(hide_password=False))
+    monkeypatch.setenv("CMH_DATABASE_URL", reset_db["url"])
     monkeypatch.setenv("CMH_PUBLIC_URL", "http://127.0.0.1:8008")
     monkeypatch.setenv("CMH_ENV", "test")
     monkeypatch.setenv("CMH_BOOTSTRAP_TOKEN", token)
@@ -87,7 +82,11 @@ def app_client(reset_db, monkeypatch):
         return engine
 
     monkeypatch.setattr(cmh.app, "build_engine", factory)
-    with TestClient(cmh.app.create_app(), base_url="http://127.0.0.1") as client:
+    with TestClient(
+        cmh.app.create_app(),
+        base_url="http://127.0.0.1:8008",
+        headers={"Origin": "http://127.0.0.1:8008"},
+    ) as client:
         yield client
 
 
@@ -342,7 +341,9 @@ def test_old_password_rejected_old_session_revoked_and_new_password_logs_in(
         "/admin/api/login", json={"email": human["email"], "password": NEW_PASSWORD},
     )
     assert new_login.status_code == 200
-    new_whoami = app_client.get("/admin/api/whoami")
+    new_cookie = new_login.cookies.get("cmh_session")
+    assert new_cookie and new_cookie != old_cookie
+    new_whoami = app_client.get("/admin/api/whoami", cookies={"cmh_session": new_cookie})
     assert new_whoami.status_code == 200
     assert new_whoami.json()["principal"] == human["slug"]
 
