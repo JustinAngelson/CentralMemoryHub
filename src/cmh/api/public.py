@@ -94,18 +94,42 @@ def public_router(identity, settings):
     return router
 
 
+PUBLIC_CSP = b"frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+ADMIN_CSP = (
+    b"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+    b"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+    b"form-action 'self'; object-src 'none'"
+)
+
+
 class PublicSecurityHeaders:
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        path = scope.get("path", "") if scope.get("type") == "http" else ""
+        is_admin = path == "/admin" or path.startswith("/admin/")
+
         async def secure(message):
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
-                headers.extend([(b"x-frame-options", b"DENY"),
-                                (b"x-content-type-options", b"nosniff"),
-                                (b"content-security-policy",
-                                 b"frame-ancestors 'none'; object-src 'none'; base-uri 'self'")])
+                if is_admin:
+                    headers = [
+                        (name, value) for name, value in headers
+                        if name.lower() not in (b"content-security-policy", b"cache-control")
+                    ]
+                    headers.extend([
+                        (b"x-frame-options", b"DENY"),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"content-security-policy", ADMIN_CSP),
+                        (b"cache-control", b"no-store"),
+                    ])
+                else:
+                    headers.extend([
+                        (b"x-frame-options", b"DENY"),
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"content-security-policy", PUBLIC_CSP),
+                    ])
                 message = {**message, "headers": headers}
             await send(message)
         await self.app(scope, receive, secure)

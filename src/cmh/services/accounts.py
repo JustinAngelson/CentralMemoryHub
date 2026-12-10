@@ -152,3 +152,61 @@ def logout(service, context):
         return {"outcome": "ALLOW"}
     # A session logout is available to every active human, not just stewards.
     return service.perform(context, "admin.logout", change=change, decision=allow())
+
+
+def change_password(service, context, payload):
+    from argon2.exceptions import VerificationError
+
+    from cmh import audit
+
+    if context.principal.get("role") != "owner":
+        return service.record(context, deny("TIER_FORBIDDEN", 3), "users.password_change")
+    if not isinstance(payload, dict):
+        return service.record(context, deny("VALIDATION_FAILED"), "users.password_change")
+    current_password = payload.get("current_password")
+    new_password = payload.get("new_password")
+    if not isinstance(current_password, str) or not isinstance(new_password, str):
+        return service.record(context, deny("VALIDATION_FAILED"), "users.password_change")
+
+    now = service.now()
+    status = None
+    with service.engine.begin() as connection:
+        user = connection.execute(text(
+            "SELECT * FROM users WHERE principal_id=:pid FOR UPDATE"
+        ), {"pid": context.id}).mappings().first()
+        if not user:
+            status = "AUTH_INVALID"
+        elif user["locked_until"] and user["locked_until"] > now:
+            status = "AUTH_LOCKED"
+        else:
+            try:
+                password_hasher().verify(user["password_hash"], current_password)
+                correct = True
+            except VerificationError:
+                correct = False
+            if not correct:
+                failures = user["failed_logins"] + 1
+                connection.execute(text("""
+                  UPDATE users SET failed_logins=:n,locked_until=:until WHERE id=:id
+                """), {"n": failures, "until": now + timedelta(minutes=15)
+                       if failures >= 10 else None, "id": user["id"]})
+                status = "AUTH_INVALID"
+            elif len(new_password) < 14:
+                status = "VALIDATION_FAILED"
+            else:
+                hashed = password_hasher().hash(new_password)
+                connection.execute(text("""
+                  UPDATE users SET password_hash=:hash,failed_logins=0,locked_until=NULL
+                  WHERE id=:id
+                """), {"hash": hashed, "id": user["id"]})
+                revoked = connection.execute(text("""
+                  UPDATE admin_sessions SET revoked_at=:now
+                  WHERE user_id=:uid AND id_hash<>:current_hash AND revoked_at IS NULL
+                """), {"now": now, "uid": user["id"],
+                       "current_hash": context.session_hash}).rowcount
+                audit.append(connection, context, allow(), "users.password_change", now,
+                             resource_type="principal", resource_id=context.id)
+                return {"outcome": "ALLOW", "sessions_revoked": int(revoked)}
+    # Counters are AUTHN state, committed before a denial append. No chain lock
+    # was acquired in the counter transaction.
+    return service.record(context, deny(status), "users.password_change")
