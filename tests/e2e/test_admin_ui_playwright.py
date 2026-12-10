@@ -34,11 +34,17 @@ def _setup_fictional_stack():
             },
         )
         assert boot.status_code == 201, f"Bootstrap failed: {boot.status_code} {boot.text}"
+        # httpx refuses to auto-send Secure cookies over http://localhost; forward the
+        # bootstrap session cookie explicitly for setup only (Chromium handles localhost
+        # Secure cookies natively as a Potentially Trustworthy Origin).
+        session_cookie = boot.cookies.get("cmh_session")
+        assert session_cookie, "Bootstrap did not set cmh_session cookie"
+        setup_headers = {**headers, "Cookie": f"cmh_session={session_cookie}"}
 
         # Create a fictional human principal so the UI has a target for token issuance.
         created = client.post(
             "/admin/api/principals",
-            headers=headers,
+            headers=setup_headers,
             json={
                 "kind": "human",
                 "slug": "alex-rivera",
@@ -54,7 +60,7 @@ def _setup_fictional_stack():
         # Grant Alex read access on org.company so Access screen has real rows.
         granted = client.post(
             "/admin/api/grants",
-            headers=headers,
+            headers=setup_headers,
             json={
                 "principal_id": created.json()["principal"]["id"],
                 "namespace": "org.company",
@@ -64,7 +70,7 @@ def _setup_fictional_stack():
         assert granted.status_code == 201, f"Grant failed: {granted.status_code} {granted.text}"
 
         # Sign out setup client so Chromium starts cleanly.
-        client.post("/admin/api/logout", headers=headers)
+        client.post("/admin/api/logout", headers=setup_headers)
 
     return owner_email, owner_password
 
