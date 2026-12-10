@@ -181,7 +181,7 @@ def test_admin_ui_end_to_end_smoke():
 
         # Close dialog and verify token value is cleared from DOM.
         page.click("#show-token-close")
-        page.wait_for_selector("#modal-show-token.hidden")
+        page.wait_for_selector("#modal-show-token", state="hidden", timeout=10000)
         assert page.inner_text("#show-token-value").strip() == ""
         page.locator("#tokens-table").filter(has_text="alex-claude-code").wait_for(timeout=10000)
 
@@ -192,7 +192,7 @@ def test_admin_ui_end_to_end_smoke():
         assert "alex-claude-code" in page.inner_text("#revoke-token-label")
         page.fill("#revoke-token-reason", "Playwright smoke cleanup")
         page.click("#revoke-token-submit")
-        page.wait_for_selector("#modal-revoke-token.hidden", timeout=10000)
+        page.wait_for_selector("#modal-revoke-token", state="hidden", timeout=10000)
 
         revoked_row = page.locator("#tokens-table tr", has_text="alex-claude-code")
         revoked_row.filter(has_text="Revoked").wait_for(timeout=10000)
