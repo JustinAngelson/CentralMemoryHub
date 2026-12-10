@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CMH Admin</title>
+  <link rel="stylesheet" href="/admin/styles.css">
+  <script defer src="/admin/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Central Memory Hub</span>
+        <span class="brand-tag">Admin</span>
+      </div>
+      <div id="topbar-user" class="topbar-user hidden">
+        <span id="whoami-label" class="whoami-label"></span>
+        <button id="btn-sign-out" type="button" class="btn btn-ghost">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <nav id="app-nav" class="subnav hidden" aria-label="Admin sections">
+    <div class="subnav-inner">
+      <button type="button" class="nav-tab active" data-view="overview">Overview</button>
+      <button type="button" class="nav-tab" data-view="principals">People &amp; agents</button>
+      <button type="button" class="nav-tab" data-view="tokens">Tokens</button>
+      <button type="button" class="nav-tab" data-view="access">Access</button>
+      <button type="button" class="nav-tab" data-view="activity">Activity</button>
+      <button type="button" class="nav-tab" data-view="account">Account</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div id="global-banner" class="banner banner-error hidden" role="alert"></div>
+
+    <!-- Sign in -->
+    <section id="view-login" class="view auth-shell">
+      <div class="card auth-card">
+        <h1>Sign in</h1>
+        <p class="muted">Owner administration for Central Memory Hub.</p>
+        <div id="login-message" class="banner banner-error hidden" role="alert"></div>
+        <form id="login-form" novalidate>
+          <div class="field">
+            <label for="login-email">Email</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" required placeholder="owner@example.com">
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          </div>
+          <button id="login-submit" type="submit" class="btn btn-primary btn-block">Sign in</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Owner only -->
+    <section id="view-owner-only" class="view auth-shell hidden">
+      <div class="card auth-card">
+        <h1>Owner only</h1>
+        <p class="muted">This admin console is restricted to the Owner account in v1. No data has been loaded.</p>
+        <button id="btn-owner-only-sign-out" type="button" class="btn btn-secondary">Sign out</button>
+      </div>
+    </section>
+
+    <!-- 1. Overview -->
+    <section id="view-overview" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>Overview</h1>
+          <p class="muted">Audit chain integrity, upcoming token expirations, and pending approvals.</p>
+        </div>
+        <button id="btn-refresh-overview" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+
+      <div class="summary-grid">
+        <div class="card metric-card">
+          <div class="metric-label">Audit chain</div>
+          <div class="metric-value-row">
+            <span id="chain-status-badge" class="badge badge-neutral">Checking…</span>
+          </div>
+          <div id="chain-head-hash" class="mono small muted"></div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-label">Pending approvals</div>
+          <div id="pending-approvals-count" class="metric-number">—</div>
+          <div class="small muted">Read-only count in v1</div>
+        </div>
+        <div class="card metric-card">
+          <div class="metric-label">Expiring within 30 days</div>
+          <div id="expiring-count" class="metric-number">—</div>
+          <div class="small muted">Red highlights tokens expiring within 7 days</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Credentials expiring within 30 days</h2>
+        </div>
+        <div class="table-wrap">
+          <table id="expiring-table">
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Principal</th>
+                <th>Template</th>
+                <th>Prefix</th>
+                <th>Expires</th>
+                <th>Urgency</th>
+              </tr>
+            </thead>
+            <tbody id="expiring-tbody">
+              <tr><td colspan="6" class="muted">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. People & agents -->
+    <section id="view-principals" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>People &amp; agents</h1>
+          <p class="muted">Principals, roles, tiers, sponsors, and active token counts.</p>
+        </div>
+        <button id="btn-refresh-principals" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table id="principals-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Slug</th>
+                <th>Kind</th>
+                <th>Role</th>
+                <th>Tier</th>
+                <th>Sponsor</th>
+                <th>Status</th>
+                <th>Active tokens</th>
+              </tr>
+            </thead>
+            <tbody id="principals-tbody">
+              <tr><td colspan="8" class="muted">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Tokens -->
+    <section id="view-tokens" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>Tokens</h1>
+          <p class="muted">Issue, replace, or revoke API and personal AI client credentials.</p>
+        </div>
+        <div class="actions-row">
+          <button id="btn-refresh-tokens" type="button" class="btn btn-secondary">Refresh</button>
+          <button id="btn-new-token" type="button" class="btn btn-primary">New token</button>
+        </div>
+      </div>
+      <div id="tokens-banner" class="banner hidden" role="status"></div>
+      <div class="card">
+        <div class="table-wrap">
+          <table id="tokens-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Principal</th>
+                <th>Kind</th>
+                <th>Template</th>
+                <th>Prefix</th>
+                <th>Issued</th>
+                <th>Expires</th>
+                <th>Last used</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tokens-tbody">
+              <tr><td colspan="10" class="muted">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Access (read-only) -->
+    <section id="view-access" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>Access</h1>
+          <p class="muted">Read-only view of principal namespace grants and governed namespaces.</p>
+        </div>
+        <button id="btn-refresh-access" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+      <div class="split-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2>Principal grants</h2>
+          </div>
+          <div class="card-body">
+            <div class="field">
+              <label for="access-principal-select">Principal</label>
+              <select id="access-principal-select"></select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="grants-table">
+              <thead>
+                <tr>
+                  <th>Namespace</th>
+                  <th>Access</th>
+                  <th>Mode</th>
+                </tr>
+              </thead>
+              <tbody id="grants-tbody">
+                <tr><td colspan="3" class="muted">Select a principal to view grants.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h2>Namespaces</h2>
+          </div>
+          <div class="table-wrap">
+            <table id="namespaces-table">
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>Mode</th>
+                  <th>Governed</th>
+                  <th>Description</th>
+                </tr>
+              </thead>
+              <tbody id="namespaces-tbody">
+                <tr><td colspan="4" class="muted">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Activity -->
+    <section id="view-activity" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>Activity</h1>
+          <p class="muted">Newest-first audit event metadata.</p>
+        </div>
+      </div>
+      <div class="card">
+        <form id="activity-filter-form" class="filter-grid">
+          <div class="field">
+            <label for="filter-principal">Principal slug</label>
+            <input id="filter-principal" type="text" placeholder="e.g. alex-rivera">
+          </div>
+          <div class="field">
+            <label for="filter-outcome">Outcome</label>
+            <select id="filter-outcome">
+              <option value="">Any</option>
+              <option value="ALLOW">ALLOW</option>
+              <option value="DENY">DENY</option>
+              <option value="QUEUE">QUEUE</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="filter-operation">Operation</label>
+            <input id="filter-operation" type="text" placeholder="e.g. credentials.admin">
+          </div>
+          <div class="field">
+            <label for="filter-namespace">Namespace</label>
+            <input id="filter-namespace" type="text" placeholder="e.g. org.company">
+          </div>
+          <div class="field">
+            <label for="filter-from">From (ISO-8601)</label>
+            <input id="filter-from" type="text" placeholder="2026-12-01T00:00:00Z">
+          </div>
+          <div class="field">
+            <label for="filter-to">To (ISO-8601)</label>
+            <input id="filter-to" type="text" placeholder="2026-12-31T23:59:59Z">
+          </div>
+          <div class="filter-actions">
+            <button type="submit" class="btn btn-primary">Apply filters</button>
+            <button id="btn-reset-filters" type="button" class="btn btn-secondary">Reset</button>
+          </div>
+        </form>
+        <div class="table-wrap">
+          <table id="activity-table">
+            <thead>
+              <tr>
+                <th>Seq</th>
+                <th>Occurred</th>
+                <th>Principal</th>
+                <th>Surface</th>
+                <th>Operation</th>
+                <th>Namespace</th>
+                <th>Outcome</th>
+                <th>Code</th>
+                <th>Step</th>
+              </tr>
+            </thead>
+            <tbody id="activity-tbody">
+              <tr><td colspan="9" class="muted">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="card-footer">
+          <button id="btn-load-older" type="button" class="btn btn-secondary hidden">Load older</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Account -->
+    <section id="view-account" class="view hidden">
+      <div class="view-header">
+        <div>
+          <h1>Account</h1>
+          <p class="muted">Change your Owner password. Other active sessions will be signed out.</p>
+        </div>
+      </div>
+      <div class="card narrow-card">
+        <div id="pw-message" class="banner hidden" role="alert"></div>
+        <form id="password-form" novalidate>
+          <div class="field">
+            <label for="pw-current">Current password</label>
+            <input id="pw-current" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="field">
+            <label for="pw-new">New password (minimum 14 characters)</label>
+            <input id="pw-new" type="password" autocomplete="new-password" minlength="14" required>
+          </div>
+          <div class="field">
+            <label for="pw-confirm">Confirm new password</label>
+            <input id="pw-confirm" type="password" autocomplete="new-password" minlength="14" required>
+          </div>
+          <button id="pw-submit" type="submit" class="btn btn-primary">Update password</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: New token -->
+  <div id="modal-new-token" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-new-token-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-new-token-title">New token</h2>
+        <button type="button" class="btn btn-ghost modal-close" data-close-modal="modal-new-token" aria-label="Close">×</button>
+      </div>
+      <div id="new-token-error" class="banner banner-error hidden" role="alert"></div>
+      <form id="new-token-form">
+        <div class="field">
+          <label for="new-token-principal">Principal</label>
+          <select id="new-token-principal" required></select>
+        </div>
+        <div class="field">
+          <label for="new-token-template">Template</label>
+          <select id="new-token-template" required>
+            <option value="personal-ai-client">personal-ai-client</option>
+            <option value="personal-ai-client-readonly">personal-ai-client-readonly</option>
+            <option value="openclaw-agent-standard">openclaw-agent-standard</option>
+            <option value="autonomous-claude">autonomous-claude</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="new-token-name">Token name</label>
+          <input id="new-token-name" type="text" required placeholder="e.g. alex-claude-code">
+          <div class="small muted">Use a distinct name per client (e.g. &lt;slug&gt;-claude-code). Multiple active tokens per principal are allowed.</div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-new-token">Cancel</button>
+          <button id="new-token-submit" type="submit" class="btn btn-primary">Issue token</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Show once -->
+  <div id="modal-show-token" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-show-token-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="modal-show-token-title">Copy your new token now</h2>
+      </div>
+      <div class="banner banner-warn">This token is shown once. Closing this dialog clears it permanently.</div>
+      <div class="field">
+        <label>Token</label>
+        <div class="token-row">
+          <code id="show-token-value" class="token-box"></code>
+          <button id="btn-copy-token" type="button" class="btn btn-primary">Copy</button>
+        </div>
+        <div id="copy-feedback" class="small muted"></div>
+      </div>
+      <div class="connector-box">
+        <h3>Connector settings</h3>
+        <ul class="connector-list">
+          <li><strong>MCP URL:</strong> <code class="mono">https://centralmemoryhub.com/mcp</code></li>
+          <li><strong>Claude sign-in method:</strong> choose <strong>API key</strong></li>
+          <li><strong>Authorization header:</strong> <code id="show-token-header" class="mono"></code></li>
+        </ul>
+      </div>
+      <div id="replace-revoke-panel" class="replace-box hidden">
+        <div id="replace-revoke-text" class="small"></div>
+        <div id="replace-revoke-status" class="banner hidden"></div>
+        <button id="btn-revoke-replaced" type="button" class="btn btn-danger">Revoke old token now</button>
+      </div>
+      <div class="modal-actions">
+        <button id="show-token-close" type="button" class="btn btn-primary">Done — clear token</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Revoke token -->
+  <div id="modal-revoke-token" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-revoke-token-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-revoke-token-title">Revoke token</h2>
+        <button type="button" class="btn btn-ghost modal-close" data-close-modal="modal-revoke-token" aria-label="Close">×</button>
+      </div>
+      <p>Revoke <strong id="revoke-token-label"></strong>? Requests using this token will be denied immediately.</p>
+      <div id="revoke-token-error" class="banner banner-error hidden" role="alert"></div>
+      <form id="revoke-token-form">
+        <div class="field">
+          <label for="revoke-token-reason">Reason (required)</label>
+          <input id="revoke-token-reason" type="text" required placeholder="e.g. Rotated to new client token">
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-revoke-token">Cancel</button>
+          <button id="revoke-token-submit" type="submit" class="btn btn-danger">Revoke token</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

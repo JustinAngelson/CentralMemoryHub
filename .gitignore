@@ -8,3 +8,4 @@ __pycache__/
 .env
 .agents/memory/
 .agents/agent_assets_metadata.toml
+generated-artifacts/

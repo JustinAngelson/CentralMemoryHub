@@ -9,7 +9,6 @@ import secrets
 from pathlib import Path
 
 import httpx
-import pytest
 from playwright.sync_api import sync_playwright
 
 BASE_URL = os.environ.get("CMH_PLAYWRIGHT_BASE_URL", "http://localhost:8080").rstrip("/")
@@ -70,7 +69,6 @@ def _setup_fictional_stack():
     return owner_email, owner_password
 
 
-@pytest.mark.e2e
 def test_admin_ui_end_to_end_smoke():
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
     owner_email, owner_password = _setup_fictional_stack()

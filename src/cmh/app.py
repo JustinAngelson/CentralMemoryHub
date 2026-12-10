@@ -79,6 +79,7 @@ def create_app(clock=None) -> FastAPI:
 
     from starlette.staticfiles import StaticFiles
 
+    from cmh.api.admin_ui import admin_ui_router
     from cmh.api.compat_rest import compatibility_router
     from cmh.api.public import PublicSecurityHeaders, public_router
 
@@ -88,6 +89,7 @@ def create_app(clock=None) -> FastAPI:
     app.mount("/public", StaticFiles(directory=Path(__file__).parent / "public"), name="public")
     app.include_router(health_router(engine, settings.env, entities))
     app.include_router(identity_router(settings))
+    app.include_router(admin_ui_router())
     app.include_router(memory_router(memory))
     # ASGI Route mounts the MCP sub-app at the exact path without Mount's
     # automatic slash redirect or duplicated /mcp prefix. Its internal route
