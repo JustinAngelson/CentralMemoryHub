@@ -3,7 +3,8 @@
 import json
 import re
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import text
 
@@ -131,11 +132,144 @@ def rotate(service, context, identity):
 def credential_list(service, context):
     def data(connection):
         return {"credentials": [dict(row) for row in connection.execute(text("""
-          SELECT id,principal_id,token_prefix,name,kind,client_label,ai_client,scopes,
-            template_id,issued_by,created_at,expires_at,last_used_at,revoked_at,rate_limit
-          FROM credentials ORDER BY created_at,id
+          SELECT c.id,c.principal_id,c.token_prefix,c.name,c.kind,c.client_label,c.ai_client,
+            c.scopes,c.template_id,t.name AS template_name,c.issued_by,c.created_at,c.expires_at,
+            c.last_used_at,c.revoked_at,c.rate_limit
+          FROM credentials c
+          LEFT JOIN credential_templates t ON t.id = c.template_id
+          ORDER BY c.created_at,c.id
         """)).mappings()]}
     return service.perform(context, "credentials.admin", change=data)
+
+
+def principal_list(service, context):
+    def data(connection):
+        rows = connection.execute(text("""
+          SELECT p.id,p.slug,p.display_name,p.kind,p.role,p.tier,p.status,
+            s.slug AS sponsor_slug,p.created_at
+          FROM principals p
+          LEFT JOIN principals s ON s.id = p.sponsor_id
+          ORDER BY p.created_at,p.id
+        """)).mappings().all()
+        return {"principals": [dict(row) for row in rows]}
+    return service.perform(context, "principals.admin", change=data)
+
+
+def grant_list(service, context, principal_id):
+    def preflight(_connection):
+        if not principal_id:
+            return deny("VALIDATION_FAILED")
+        try:
+            UUID(str(principal_id))
+        except ValueError:
+            return deny("VALIDATION_FAILED")
+
+    def data(connection):
+        rows = connection.execute(text("""
+          SELECT n.path::text AS namespace,ng.access,n.mode
+          FROM namespace_grants ng
+          JOIN namespaces n ON n.id = ng.namespace_id
+          WHERE ng.principal_id = :pid
+          ORDER BY n.path,ng.access
+        """), {"pid": str(UUID(str(principal_id)))}).mappings().all()
+        return {"grants": [dict(row) for row in rows]}
+    return service.perform(context, "grants.admin", change=data, preflight=preflight)
+
+
+def namespace_list(service, context):
+    def data(connection):
+        rows = connection.execute(text("""
+          SELECT path::text AS path,mode,governed,description
+          FROM namespaces
+          ORDER BY path
+        """)).mappings().all()
+        return {"namespaces": [dict(row) for row in rows]}
+    return service.perform(context, "grants.admin", change=data)
+
+
+def audit_events_list(service, context, query_params):
+    parsed = {}
+
+    def preflight(_connection):
+        raw_limit = query_params.get("limit", "50")
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            return deny("VALIDATION_FAILED")
+        if not 1 <= limit <= 200:
+            return deny("VALIDATION_FAILED")
+        parsed["limit"] = limit
+
+        if "before_seq" in query_params:
+            try:
+                before_seq = int(query_params["before_seq"])
+            except ValueError:
+                return deny("VALIDATION_FAILED")
+            if before_seq < 1:
+                return deny("VALIDATION_FAILED")
+            parsed["before_seq"] = before_seq
+
+        for field in ("principal_id", "sponsor_id"):
+            if field in query_params:
+                try:
+                    parsed[field] = str(UUID(query_params[field]))
+                except ValueError:
+                    return deny("VALIDATION_FAILED")
+
+        for field in ("from", "to"):
+            if field in query_params:
+                try:
+                    parsed[field] = datetime.fromisoformat(query_params[field])
+                except ValueError:
+                    return deny("VALIDATION_FAILED")
+
+        for field in ("outcome", "namespace", "operation", "principal"):
+            if field in query_params:
+                parsed[field] = query_params[field]
+
+    def data(connection):
+        filters = []
+        params = {"fetch_limit": parsed["limit"] + 1}
+        if "before_seq" in parsed:
+            filters.append("e.seq < :before_seq")
+            params["before_seq"] = parsed["before_seq"]
+        for argument, column in (
+            ("sponsor_id", "e.sponsor_id"),
+            ("principal_id", "e.principal_id"),
+            ("outcome", "e.outcome"),
+            ("namespace", "e.namespace"),
+            ("operation", "e.operation"),
+            ("principal", "p.slug"),
+        ):
+            if argument in parsed:
+                filters.append(f"{column} = :{argument}")
+                params[argument] = parsed[argument]
+        for argument, operator in (("from", ">="), ("to", "<=")):
+            if argument in parsed:
+                filters.append(f"e.occurred_at {operator} :{argument}")
+                params[argument] = parsed[argument]
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        rows = connection.execute(text(f"""
+          SELECT e.seq,e.occurred_at,p.slug AS principal_slug,e.actor,e.surface,
+            e.operation,e.namespace,e.outcome,
+            e.decision_trace->>'code' AS code,
+            CASE WHEN e.decision_trace ? 'step' AND jsonb_typeof(e.decision_trace->'step') = 'number'
+                 THEN (e.decision_trace->>'step')::integer
+                 ELSE NULL END AS step
+          FROM audit_events e
+          LEFT JOIN principals p ON p.id = e.principal_id
+          {where}
+          ORDER BY e.seq DESC
+          LIMIT :fetch_limit
+        """), params).mappings().all()
+        has_more = len(rows) > parsed["limit"]
+        events = [dict(row) for row in rows[:parsed["limit"]]]
+        return {
+            "events": events,
+            "has_more": has_more,
+            "next_before_seq": events[-1]["seq"] if has_more and events else None,
+        }
+    return service.perform(context, "audit.read", change=data, preflight=preflight)
 
 
 def approve(service, context, identity):

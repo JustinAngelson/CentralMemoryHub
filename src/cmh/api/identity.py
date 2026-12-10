@@ -57,6 +57,12 @@ def identity_router(settings):
                              samesite="strict")
         return result
 
+    @router.post("/admin/api/password")
+    async def password_change(request: Request):
+        return response(accounts.change_password(
+            current_service.get(), current_context.get(), await request.json(),
+        ))
+
     @router.get("/api/whoami")
     @router.get("/admin/api/whoami")
     def whoami():
@@ -77,6 +83,12 @@ def identity_router(settings):
         ) else deny("AI_CLIENT_CEILING", 2)
         return response(current_service.get().record(context, decision, "principals.admin"))
 
+    @router.get("/admin/api/principals")
+    def principals_list():
+        return response(administration.principal_list(
+            current_service.get(), current_context.get(),
+        ))
+
     @router.post("/admin/api/principals")
     async def registration(request: Request):
         return response(management.create_principal(
@@ -89,11 +101,24 @@ def identity_router(settings):
             current_service.get(), current_context.get(), identity, await request.json(),
         ))
 
+    @router.get("/admin/api/namespaces")
+    def namespaces_list():
+        return response(administration.namespace_list(
+            current_service.get(), current_context.get(),
+        ))
+
     @router.post("/admin/api/namespaces")
     async def namespace(request: Request):
         return response(administration.namespace_create(
             current_service.get(), current_context.get(), await request.json(),
         ), 201)
+
+    @router.get("/admin/api/grants")
+    def grants_list(request: Request):
+        return response(administration.grant_list(
+            current_service.get(), current_context.get(),
+            request.query_params.get("principal_id"),
+        ))
 
     @router.post("/admin/api/grants")
     @router.delete("/admin/api/grants")
@@ -166,9 +191,16 @@ def identity_router(settings):
         ))
 
     @router.get("/api/audit/verify")
+    @router.get("/admin/api/audit/verify")
     def verify():
         service = current_service.get()
         return response(service.perform(current_context.get(), "audit.read", change=audit.verify))
+
+    @router.get("/admin/api/audit/events")
+    def admin_events(request: Request):
+        return response(administration.audit_events_list(
+            current_service.get(), current_context.get(), request.query_params,
+        ))
 
     @router.get("/api/audit/events")
     def events(request: Request):

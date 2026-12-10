@@ -51,7 +51,8 @@ def test_bearer_tokens_denied_on_all_stage_a_routes(identity, token_source):
         if token_source == "owner_personal"
         else identity.agent_a["credential"]["token"]
     )
-    with TestClient(identity.app, base_url=identity.origin) as bare:
+    bare = TestClient(identity.app, base_url=identity.origin)
+    try:
         for method, path, body in _stage_a_calls(identity):
             before = len(identity.body_audit())
             kwargs = {"headers": {"Authorization": f"Bearer {token}"}}
@@ -65,11 +66,14 @@ def test_bearer_tokens_denied_on_all_stage_a_routes(identity, token_source):
             events = identity.body_audit()
             assert len(events) == before + 1
             assert events[-1]["outcome"] == "DENY"
+    finally:
+        bare.close()
     with identity.engine.connect() as conn:
         assert audit.verify(conn)["valid"] is True
 
 
 def test_admin_principals_returns_metadata_without_emails(identity):
+    before = len(identity.body_audit())
     response = identity.request(identity.owner_client, "GET", "/admin/api/principals")
     assert response.status_code == 200
     rows = response.json()["principals"]
@@ -91,9 +95,9 @@ def test_admin_principals_returns_metadata_without_emails(identity):
     assert "password_hash" not in response.text.lower()
 
     events = identity.body_audit()
-    assert len(events) == 1
-    assert events[0]["operation"] == "principals.admin"
-    assert events[0]["outcome"] == "ALLOW"
+    assert len(events) == before + 1
+    assert events[-1]["operation"] == "principals.admin"
+    assert events[-1]["outcome"] == "ALLOW"
     with identity.engine.connect() as conn:
         assert audit.verify(conn)["valid"] is True
 
@@ -132,6 +136,7 @@ def test_admin_grants_returns_namespace_access_and_mode(identity):
 
 
 def test_admin_namespaces_returns_path_mode_governed_description(identity):
+    before = len(identity.body_audit())
     response = identity.request(identity.owner_client, "GET", "/admin/api/namespaces")
     assert response.status_code == 200
     rows = response.json()["namespaces"]
@@ -144,9 +149,9 @@ def test_admin_namespaces_returns_path_mode_governed_description(identity):
         assert set(row) == {"path", "mode", "governed", "description"}
 
     events = identity.body_audit()
-    assert len(events) == 1
-    assert events[0]["operation"] == "grants.admin"
-    assert events[0]["outcome"] == "ALLOW"
+    assert len(events) == before + 1
+    assert events[-1]["operation"] == "grants.admin"
+    assert events[-1]["outcome"] == "ALLOW"
     with identity.engine.connect() as conn:
         assert audit.verify(conn)["valid"] is True
 
@@ -221,6 +226,7 @@ def test_admin_audit_events_newest_first_stable_paging_filters_and_metadata_only
 
 
 def test_admin_audit_verify_returns_valid_and_head_hash(identity):
+    before = len(identity.body_audit())
     response = identity.request(identity.owner_client, "GET", "/admin/api/audit/verify")
     assert response.status_code == 200
     body = response.json()
@@ -228,9 +234,9 @@ def test_admin_audit_verify_returns_valid_and_head_hash(identity):
     assert isinstance(body["head_hash"], str) and len(body["head_hash"]) == 64
 
     events = identity.body_audit()
-    assert len(events) == 1
-    assert events[0]["operation"] == "audit.read"
-    assert events[0]["outcome"] == "ALLOW"
+    assert len(events) == before + 1
+    assert events[-1]["operation"] == "audit.read"
+    assert events[-1]["outcome"] == "ALLOW"
     with identity.engine.connect() as conn:
         assert audit.verify(conn)["valid"] is True
 
@@ -239,7 +245,9 @@ def test_admin_password_change_happy_path_revokes_other_sessions_and_keeps_curre
     old_password = str(identity.password)
     new_password = "fictional-rotated-owner-pw-" + secrets.token_hex(6)
 
-    with TestClient(identity.app, base_url=identity.origin) as other_client:
+    other_client = TestClient(identity.app, base_url=identity.origin)
+    check_client = TestClient(identity.app, base_url=identity.origin)
+    try:
         other_login = identity.request(other_client, "POST", "/admin/api/login", json={
             "email": "owner@example.invalid", "password": old_password,
         })
@@ -277,15 +285,17 @@ def test_admin_password_change_happy_path_revokes_other_sessions_and_keeps_curre
         assert other_after.json()["code"] == "AUTH_REVOKED"
 
         # Old password fails login; new password succeeds.
-        with TestClient(identity.app, base_url=identity.origin) as check_client:
-            old_try = identity.request(check_client, "POST", "/admin/api/login", json={
-                "email": "owner@example.invalid", "password": old_password,
-            })
-            assert old_try.status_code == 401
-            new_try = identity.request(check_client, "POST", "/admin/api/login", json={
-                "email": "owner@example.invalid", "password": new_password,
-            })
-            assert new_try.status_code == 200
+        old_try = identity.request(check_client, "POST", "/admin/api/login", json={
+            "email": "owner@example.invalid", "password": old_password,
+        })
+        assert old_try.status_code == 401
+        new_try = identity.request(check_client, "POST", "/admin/api/login", json={
+            "email": "owner@example.invalid", "password": new_password,
+        })
+        assert new_try.status_code == 200
+    finally:
+        other_client.close()
+        check_client.close()
 
     with identity.engine.connect() as conn:
         assert audit.verify(conn)["valid"] is True
