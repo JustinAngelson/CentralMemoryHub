@@ -86,6 +86,7 @@ def test_admin_ui_end_to_end_smoke():
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
     owner_email, owner_password = _setup_fictional_stack()
     console_errors = []
+    page_errors = []
     csp_violations = []
 
     with sync_playwright() as pw:
@@ -93,8 +94,17 @@ def test_admin_ui_end_to_end_smoke():
         context = browser.new_context(viewport={"width": 1280, "height": 840})
         page = context.new_page()
 
-        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
-        page.on("pageerror", lambda err: console_errors.append(str(err)))
+        def on_console(msg):
+            if msg.type != "error":
+                return
+            # Chromium logs expected 401 responses (initial unauthenticated whoami and
+            # the intentional wrong-password test) as network console errors.
+            if "status of 401 (Unauthorized)" in msg.text:
+                return
+            console_errors.append(msg.text)
+
+        page.on("console", on_console)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
         page.expose_function("recordCspViolation", lambda directive: csp_violations.append(directive))
         page.add_init_script(
             "document.addEventListener('securitypolicyviolation', "
@@ -214,4 +224,5 @@ def test_admin_ui_end_to_end_smoke():
         browser.close()
 
     assert not csp_violations, f"CSP violations detected: {csp_violations}"
-    assert not console_errors, f"Browser console errors detected: {console_errors}"
+    assert not page_errors, f"Uncaught page errors detected: {page_errors}"
+    assert not console_errors, f"Unexpected browser console errors detected: {console_errors}"
