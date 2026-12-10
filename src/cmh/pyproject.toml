@@ -32,7 +32,7 @@ package-dir = {cmh = "."}
 
 [tool.setuptools.package-data]
 "cmh.mcp" = ["v1_inventory.json"]
-"cmh" = ["public/*.html", "public/*.css"]
+"cmh" = ["public/*.html", "public/*.css", "admin_ui/*.html", "admin_ui/*.css", "admin_ui/*.js"]
 
 [tool.ruff]
 target-version = "py311"

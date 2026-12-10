@@ -64,3 +64,46 @@ jobs:
       - run: docker compose exec -T app python v2/check_mcp.py --url http://localhost:8080/mcp --env dev
       - if: always()
         run: docker compose down --volumes
+  admin-ui-playwright:
+    runs-on: ubuntu-latest
+    env:
+      CMH_EMBEDDING_PROVIDER: fake
+      CMH_PLAYWRIGHT_BASE_URL: http://localhost:8080
+      CMH_SCREENSHOT_DIR: generated-artifacts/admin-ui-screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Playwright and test dependencies
+        run: |
+          pip install pytest httpx playwright
+          python -m playwright install --with-deps chromium
+      - name: Generate isolated CI credentials
+        shell: bash
+        run: |
+          password="$(openssl rand -hex 32)"
+          token="$(openssl rand -hex 48)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$token"
+          echo "CMH_POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+          app_password="$(openssl rand -hex 32)"
+          migrate_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$app_password"
+          echo "::add-mask::$migrate_password"
+          echo "CMH_APP_PASSWORD=$app_password" >> "$GITHUB_ENV"
+          echo "CMH_MIGRATE_PASSWORD=$migrate_password" >> "$GITHUB_ENV"
+          echo "CMH_BOOTSTRAP_TOKEN=$token" >> "$GITHUB_ENV"
+      - run: docker compose up --build -d --wait --wait-timeout 120
+      - run: curl --fail --silent http://localhost:8080/healthz
+      - name: Run Admin UI Playwright smoke test
+        run: pytest tests/e2e/test_admin_ui_playwright.py -v
+      - name: Upload Admin UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-ui-screenshots
+          path: generated-artifacts/admin-ui-screenshots
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose down --volumes
