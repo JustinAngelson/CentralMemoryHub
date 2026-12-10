@@ -57,13 +57,20 @@ def _setup_fictional_stack():
         )
         assert created.status_code == 201, f"Create principal failed: {created.status_code} {created.text}"
 
-        # Grant Alex read access on org.company so Access screen has real rows.
+        # Create a fictional namespace and grant Alex read access so Access screen has rows.
+        ns = client.post(
+            "/admin/api/namespaces",
+            headers=setup_headers,
+            json={"path": "org.demo", "mode": "flag", "description": "Fictional demo workspace"},
+        )
+        assert ns.status_code == 201, f"Namespace create failed: {ns.status_code} {ns.text}"
+
         granted = client.post(
             "/admin/api/grants",
             headers=setup_headers,
             json={
                 "principal_id": created.json()["principal"]["id"],
-                "namespace": "org.company",
+                "namespace": "org.demo",
                 "permission": "read",
             },
         )
@@ -193,7 +200,7 @@ def test_admin_ui_end_to_end_smoke():
         # 6. Access & Activity screens render cleanly.
         page.click('button[data-view="access"]')
         page.wait_for_selector("#view-access:not(.hidden)")
-        assert "org.company" in page.inner_text("#namespaces-table")
+        assert "org.demo" in page.inner_text("#namespaces-table")
 
         page.click('button[data-view="activity"]')
         page.wait_for_selector("#view-activity:not(.hidden)")
