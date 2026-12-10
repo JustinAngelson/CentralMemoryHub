@@ -140,12 +140,13 @@ def test_admin_ui_end_to_end_smoke():
         # 4. People & agents shows fictional principal.
         page.click('button[data-view="principals"]')
         page.wait_for_selector("#view-principals:not(.hidden)")
-        assert "Alex Rivera" in page.inner_text("#principals-table")
+        page.locator("#principals-table").filter(has_text="Alex Rivera").wait_for(timeout=10000)
         page.screenshot(path=str(SCREENSHOT_DIR / "02-principals.png"), full_page=True)
 
         # 5. Tokens: issue a token for Alex Rivera, verify show-once dialog, mask before screenshot, close & revoke.
         page.click('button[data-view="tokens"]')
         page.wait_for_selector("#view-tokens:not(.hidden)")
+        page.wait_for_selector("#tokens-tbody tr", timeout=10000)
         page.click("#btn-new-token")
         page.wait_for_selector("#modal-new-token:not(.hidden)")
 
@@ -182,7 +183,7 @@ def test_admin_ui_end_to_end_smoke():
         page.click("#show-token-close")
         page.wait_for_selector("#modal-show-token.hidden")
         assert page.inner_text("#show-token-value").strip() == ""
-        assert "alex-claude-code" in page.inner_text("#tokens-table")
+        page.locator("#tokens-table").filter(has_text="alex-claude-code").wait_for(timeout=10000)
 
         # Revoke the token via the UI.
         revoke_btn = page.locator("#tokens-table tr", has_text="alex-claude-code").locator('button[data-action="revoke"]')
@@ -194,17 +195,17 @@ def test_admin_ui_end_to_end_smoke():
         page.wait_for_selector("#modal-revoke-token.hidden", timeout=10000)
 
         revoked_row = page.locator("#tokens-table tr", has_text="alex-claude-code")
-        assert "revoked" in revoked_row.inner_text().lower()
+        revoked_row.filter(has_text="Revoked").wait_for(timeout=10000)
         page.screenshot(path=str(SCREENSHOT_DIR / "04-tokens-revoked.png"), full_page=True)
 
         # 6. Access & Activity screens render cleanly.
         page.click('button[data-view="access"]')
         page.wait_for_selector("#view-access:not(.hidden)")
-        assert "org.demo" in page.inner_text("#namespaces-table")
+        page.locator("#namespaces-table").filter(has_text="org.demo").wait_for(timeout=10000)
 
         page.click('button[data-view="activity"]')
         page.wait_for_selector("#view-activity:not(.hidden)")
-        page.wait_for_selector("#activity-table tbody tr")
+        page.locator("#activity-table").filter(has_text="ALLOW").wait_for(timeout=10000)
 
         # 7. Sign out returns to sign-in view.
         page.click("#btn-sign-out")
